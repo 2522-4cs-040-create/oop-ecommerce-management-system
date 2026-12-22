@@ -1,0 +1,4 @@
+101|Mechanical Keyboard|Electronics|8500|15
+102|Wireless Mouse|Electronics|3200|25
+103|Gaming Headset|Audio|6500|10
+104|USB-C Hub|Accessories|4500|20
