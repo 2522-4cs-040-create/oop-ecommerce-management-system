@@ -109,6 +109,8 @@ public:
         cout << "  12. Update Customer" << endl;
         cout << "  13. Delete Customer" << endl;
         cout << "  14. Sales Report" << endl;
+        cout << "  15. Inventory and Order Summary (STL)" << endl;
+        cout << "  16. OOP Viva Demo" << endl;
         cout << "  0. Save & Return to Main Menu" << endl;
         printLine('-');
     }

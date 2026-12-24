@@ -4,17 +4,14 @@
 #include <sstream>
 #include <ctime>
 
-// Product aur Order classes Round1_Usman.cpp mein hain.
+// Product aur Order classes Store.h mein hain.
 struct CustomerRecord {
     string name, contact, phone = "", address = "";
 };
 
-const int MAX_PRODUCTS = 100;
-Product products[MAX_PRODUCTS];
+vector<Product> products(MAX_PRODUCTS);
 Order orders[100];
-CustomerRecord customers[100];
-int countProducts = 0;
-int orderCount = 0;
+vector<CustomerRecord> customers(100);
 int customerCount = 0;
 int revision = 0;
 string fileName = "customer-store.txt";
@@ -44,11 +41,17 @@ bool validContact(string contact) {
     return digits >= 7 && digits <= 15;
 }
 
-int findProduct(string id) {
-    for (int i = 0; i < countProducts; i++) {
-        if (products[i].getId() == id) return i;
+// T koi bhi record ho sakta hai jis ka getId() ho.
+template<class T>
+int findById(const vector<T>& records, int count, const string& id) {
+    for (int i = 0; i < count; i++) {
+        if (records[i].getId() == id) return i;
     }
     return -1;
+}
+
+int findProduct(const string& id) {
+    return findById(products, Product::count, id);
 }
 
 // Har line mein fields tab se alag hain. END se adhoori file pakri jati hai.
@@ -62,17 +65,17 @@ void writeRecords(ostream& out) {
         out << "C\t" << customers[i].name << '\t' << customers[i].contact
             << '\t' << customers[i].phone << '\t' << customers[i].address << '\n';
     }
-    for (int i = 0; i < countProducts; i++) {
+    for (int i = 0; i < Product::count; i++) {
         Product& p = products[i];
         out << "P\t" << p.getId() << '\t' << p.getName() << '\t' << p.getCategory()
             << '\t' << p.getPrice() << '\t' << p.getStock() << '\n';
     }
-    for (int i = 0; i < orderCount; i++) {
+    for (int i = 0; i < Order::count; i++) {
         Order& o = orders[i];
         out << "O\t" << o.id << '\t' << o.customerId << '\t' << o.date << '\t'
             << o.method << '\t' << o.total << '\t' << o.status << '\n';
         for (int j = 0; j < o.itemCount; j++) {
-            OrderItem& item = o.items[j];
+            Order::Item& item = o.items[j];
             out << "I\t" << item.name << '\t' << item.quantity << '\t' << item.price
                 << '\t' << item.productId << '\n';
         }
@@ -88,7 +91,7 @@ bool loadRecords() {
         customerCount = 3;
         products[0] = Product("P-101", "Wireless Keyboard", "Electronics", 4500, 12);
         products[1] = Product("P-102", "Study Desk Lamp", "Home & Study", 2800, 8);
-        countProducts = 2;
+        Product::count = 2;
         return true;
     }
     ifstream file(fileName);
@@ -127,31 +130,32 @@ bool loadRecords() {
             getline(row, name, '\t');
             getline(row, category, '\t');
             if (!(row >> price >> stock) || !row.eof() || price < 1 || price > 1000000000 || stock < 0
-                || countProducts >= MAX_PRODUCTS || findProduct(id) != -1 || !validText(id, 40)
+                || Product::count >= MAX_PRODUCTS || findProduct(id) != -1 || !validText(id, 40)
                 || !validText(name, 80) || !validText(category, 80)) return false;
-            products[countProducts++] = Product(id, name, category, price, stock);
+            products[Product::count] = Product(id, name, category, price, stock);
+            Product::count++;
         } else if (tag == "O") {
-            if (orderCount >= 100) return false;
-            Order& o = orders[orderCount];
+            if (Order::count >= 100) return false;
+            Order& o = orders[Order::count];
             if (!(row >> o.id >> o.customerId >> o.date >> o.method >> o.total)) return false;
             if (!oldFormat && !(row >> o.status)) return false;
             if (!row.eof() || (o.status != "Pending" && o.status != "Shipped" && o.status != "Delivered" && o.status != "Cancelled")
-                || o.id != 501 + orderCount || o.customerId < 1 || o.customerId > customerCount
+                || o.id != 501 + Order::count || o.customerId < 1 || o.customerId > customerCount
                 || customers[o.customerId - 1].name.empty() || o.method < 1 || o.method > 3 || o.date <= 0 || o.total <= 0) return false;
             remaining = o.total;
-            orderCount++;
+            Order::count++;
         } else if (tag == "I") {
-            if (orderCount == 0) return false;
-            Order& order = orders[orderCount - 1];
+            if (Order::count == 0) return false;
+            Order& order = orders[Order::count - 1];
             if (order.itemCount >= 100) return false;
-            OrderItem& item = order.items[order.itemCount++];
+            Order::Item& item = order.items[order.itemCount++];
             getline(row, item.name, '\t');
             if (!validText(item.name, 80) || !(row >> item.quantity >> item.price)
                 || item.quantity < 1 || item.price < 1) return false;
             if (oldFormat) {
                 // Purani file mein product ID nahi thi. Sirf unique name se match karo.
                 int matches = 0;
-                for (int i = 0; i < countProducts; i++) {
+                for (int i = 0; i < Product::count; i++) {
                     if (products[i].getName() == item.name) {
                         item.productId = products[i].getId();
                         matches++;
@@ -203,20 +207,32 @@ bool saveRecords() {
 const string methods[] = {"", "Cash on Delivery", "Card (demo)", "Bank Transfer (demo)"};
 
 // Console aur React dono isi function se stock aur order save karte hain.
-string checkout(int cart[], int customerId, int method) {
+void checkQuantity(int quantity, int stock) {
+    if (quantity < 1 || quantity > stock)
+        throw invalid_argument("Invalid quantity or insufficient stock.");
+}
+
+string checkout(Cart& cart, int customerId, int method) {
     if (customerId < 1 || customerId > customerCount || customers[customerId - 1].name.empty()) return "Select a valid customer.";
     if (method < 1 || method > 3) return "Invalid payment method.";
-    if (orderCount >= 100) return "Order list is full.";
-    Order& order = orders[orderCount];
-    order.id = 501 + orderCount;
+    if (Order::count >= 100) return "Order list is full.";
+    // Stock badalne se pehle poori cart verify karo.
+    try {
+        for (int i = 0; i < Product::count; i++) {
+            if (cart[i] != 0) checkQuantity(cart[i], products[i].getStock());
+        }
+    } catch (const invalid_argument& error) {
+        return error.what();
+    }
+    Order& order = orders[Order::count];
+    order.id = 501 + Order::count;
     order.customerId = customerId;
     order.method = method;
     order.date = time(nullptr);
     order.total = 0;
     order.itemCount = 0;
-    for (int i = 0; i < countProducts; i++) {
+    for (int i = 0; i < Product::count; i++) {
         if (cart[i] == 0) continue;
-        if (cart[i] < 0 || cart[i] > products[i].getStock()) return "Invalid quantity or insufficient stock.";
         int price = products[i].getPrice();
         long long subtotal = 1LL * price * cart[i];
         if (subtotal > 9007199254740991LL - order.total) return "Total is too large.";
@@ -225,11 +241,11 @@ string checkout(int cart[], int customerId, int method) {
         order.itemCount++;
     }
     if (order.total == 0) return "Cart is empty.";
-    for (int i = 0; i < countProducts; i++) {
+    for (int i = 0; i < Product::count; i++) {
         if (cart[i] > 0) products[i].sell(cart[i]);
         cart[i] = 0;
     }
-    orderCount++;
+    Order::count++;
     return "";
 }
 
@@ -242,8 +258,8 @@ string apiRequest(string action) {
     if (action != "order") return adminRequest(action);
     int customer, method, lines;
     if (!readNumber(customer) || !readNumber(method) || !readNumber(lines)
-        || lines < 1 || lines > countProducts) return "Invalid checkout.";
-    int cart[MAX_PRODUCTS] = {};
+        || lines < 1 || lines > Product::count) return "Invalid checkout.";
+    Cart cart;
     for (int i = 0; i < lines; i++) {
         string id;
         getline(cin, id);

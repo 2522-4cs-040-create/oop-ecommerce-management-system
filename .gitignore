@@ -68,3 +68,4 @@ Testing/
 .cache/
 /customer-store.txt
 /customer-store.txt.lock/
+/customers.txt

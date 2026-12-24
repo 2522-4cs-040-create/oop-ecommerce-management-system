@@ -1,27 +1,38 @@
 #pragma once
 
 // Admin aur Customer ke liye bill ka status ek hi jagah decide hota hai.
-string paymentStatus(const Order& order) {
-    if (order.status == "Cancelled") {
-        if (order.method == 1) return "Cancelled";
-        return "Refunded (demo)";
+class Payment {
+    const Order& order;
+public:
+    explicit Payment(const Order& order) : order(order) {}
+
+    string status() const {
+        if (order.status == "Cancelled") {
+            if (order.method == 1) return "Cancelled";
+            return "Refunded (demo)";
+        }
+        if (order.method != 1) return "Paid (demo)";
+        if (order.status == "Delivered") return "Paid";
+        return "Pending";
     }
-    if (order.method != 1) return "Paid (demo)";
-    if (order.status == "Delivered") return "Paid";
-    return "Pending";
+};
+
+string paymentStatus(const Order& order) {
+    Payment payment(order);
+    return payment.status();
 }
 
 void displayItems(const Order& order) {
     cout << "Status: " << order.status << " | " << paymentStatus(order) << endl;
     for (int i = 0; i < order.itemCount; i++) {
-        const OrderItem& item = order.items[i];
+        const Order::Item& item = order.items[i];
         cout << item.productId << " | " << item.name << " x " << item.quantity
              << " @ Rs. " << item.price << endl;
     }
 }
 
 bool activeProduct(string id) {
-    for (int i = 0; i < orderCount; i++) {
+    for (int i = 0; i < Order::count; i++) {
         if (orders[i].status == "Pending" || orders[i].status == "Shipped") {
             for (int j = 0; j < orders[i].itemCount; j++) {
                 if (orders[i].items[j].productId == id) return true;
@@ -32,7 +43,7 @@ bool activeProduct(string id) {
 }
 
 string updateStatus(int id, string status) {
-    if (id < 501 || id >= 501 + orderCount) return "Order not found.";
+    if (id < 501 || id >= 501 + Order::count) return "Order not found.";
     Order& order = orders[id - 501];
     if (order.status == "Delivered" || order.status == "Cancelled") return "Order already closed.";
     if (status != "Shipped" && status != "Delivered" && status != "Cancelled")
@@ -42,13 +53,13 @@ string updateStatus(int id, string status) {
     // Cancel karne par har product ka stock sirf ek baar wapas aata hai.
     if (status == "Cancelled") {
         for (int i = 0; i < order.itemCount; i++) {
-            OrderItem& item = order.items[i];
+            Order::Item& item = order.items[i];
             int index = findProduct(item.productId);
             if (index == -1 || products[index].getStock() > INT_MAX - item.quantity)
                 return "Cannot restore stock. Check product details.";
         }
         for (int i = 0; i < order.itemCount; i++) {
-            OrderItem& item = order.items[i];
+            Order::Item& item = order.items[i];
             int index = findProduct(item.productId);
             products[index].addStock(item.quantity);
         }
@@ -66,14 +77,14 @@ string changeProduct(string action, bool console) {
     int index = findProduct(id);
     if (action == "addProduct") {
         if (index != -1) return "Product ID already exists.";
-        if (countProducts == MAX_PRODUCTS) return "Catalogue is full.";
-        index = countProducts;
+        if (Product::count == MAX_PRODUCTS) return "Catalogue is full.";
+        index = Product::count;
     } else if (index == -1) return "Product not found.";
 
     if (action == "deleteProduct") {
         if (activeProduct(id)) return "Product has an active order.";
-        for (int i = index; i < countProducts - 1; i++) products[i] = products[i + 1];
-        countProducts--;
+        for (int i = index; i < Product::count - 1; i++) products[i] = products[i + 1];
+        Product::count--;
         return "";
     }
     if (console) cout << "Name: ";
@@ -86,7 +97,7 @@ string changeProduct(string action, bool console) {
     if (console) cout << "Stock: ";
     if (!readNumber(stock) || stock < 0) return "Invalid stock.";
     products[index].setProduct(id, name, category, price, stock);
-    if (action == "addProduct") countProducts++;
+    if (action == "addProduct") Product::count++;
     return "";
 }
 
@@ -102,7 +113,7 @@ string changeCustomer(string action, bool console) {
         index = id - 1;
     }
     if (action == "deleteCustomer") {
-        for (int i = 0; i < orderCount; i++) {
+        for (int i = 0; i < Order::count; i++) {
             if (orders[i].customerId == index + 1) return "Customer has order history.";
         }
         // Doosre customers ki ID same rakhne ke liye sirf ye record khali karo.

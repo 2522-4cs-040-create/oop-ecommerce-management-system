@@ -147,6 +147,36 @@ int main() {
             continue;
         }
 
-        vector<Cust
+        // Pehle copy par kaam karo. Save fail ho to purani list safe rahegi.
+        vector<Customer> updated = customers;
+        if (choice == "5") {
+            updated.erase(updated.begin() + index);
+        } else {
+            string name, contact;
+            cout << "Name: ";
+            if (!getline(cin, name)) break;
+            cout << "Phone or email: ";
+            if (!getline(cin, contact)) break;
 
-        
+            if (id.find_first_not_of(" \t") == string::npos ||
+                name.find_first_not_of(" \t") == string::npos ||
+                contact.find_first_not_of(" \t") == string::npos) {
+                cout << "ID, name and contact are required.\n";
+                continue;
+            }
+            Customer entry(id, name, contact);
+            if (choice == "3") updated.push_back(entry);
+            else updated[index] = entry;
+        }
+
+        if (!saveCustomers(updated)) {
+            cerr << "Save failed. No changes made.\n";
+            continue;
+        }
+        customers.swap(updated);
+        if (choice == "3") cout << "Customer added.\n";
+        if (choice == "4") cout << "Customer updated.\n";
+        if (choice == "5") cout << "Customer deleted.\n";
+    }
+    return 0;
+}

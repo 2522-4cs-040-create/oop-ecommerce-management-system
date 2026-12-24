@@ -3,7 +3,7 @@
 
 int shoppingMenu(bool customerOnly) {
     // cart[i] mein products[i] ki quantity hai. Zero ka matlab cart mein nahi hai.
-    int cart[MAX_PRODUCTS] = {};
+    Cart cart;
     int customerId = 0;
 
     while (true) {
@@ -35,10 +35,10 @@ int shoppingMenu(bool customerOnly) {
             continue;
         }
         if (choice == 1) {
-            for (int i = 0; i < countProducts; i++) {
+            for (int i = 0; i < Product::count; i++) {
                 products[i].show();
             }
-            if (countProducts == 0) {
+            if (Product::count == 0) {
                 cout << "Catalogue is empty.\n";
             }
         } else if (choice == 2) {
@@ -47,7 +47,7 @@ int shoppingMenu(bool customerOnly) {
             cout << "Enter product ID or name: ";
             getline(cin, search);
 
-            for (int i = 0; i < countProducts; i++) {
+            for (int i = 0; i < Product::count; i++) {
                 if (products[i].getId() == search ||
                     products[i].getName().find(search) != string::npos) {
                     products[i].show();
@@ -77,7 +77,7 @@ int shoppingMenu(bool customerOnly) {
         } else if (choice >= 11 && choice <= 13 && customerId == 0) {
             cout << "Select a customer first (option 10).\n";
         } else if (choice == 11) {
-            if (showCart(products, cart, countProducts) <= 0) continue;
+            if (showCart(products, cart, Product::count) <= 0) continue;
             cout << "1. Cash on Delivery\n2. Card (demo)\n3. Bank Transfer (demo)\n"
                  << "Choose payment to confirm order (0 to cancel): ";
             int method;
@@ -94,10 +94,10 @@ int shoppingMenu(bool customerOnly) {
                 cerr << "Order not saved. Restart to reload records.\n";
                 return 1;
             }
-            cout << "Order #" << orders[orderCount - 1].id << " placed successfully.\n";
+            cout << "Order #" << orders[Order::count - 1].id << " placed successfully.\n";
         } else if (choice == 12 || choice == 13) {
             bool found = false;
-            for (int i = orderCount - 1; i >= 0; i--) {
+            for (int i = Order::count - 1; i >= 0; i--) {
                 if (orders[i].customerId == customerId) {
                     found = true;
                     cout << "Order #" << orders[i].id << " | Rs. " << orders[i].total << endl;
@@ -112,7 +112,7 @@ int shoppingMenu(bool customerOnly) {
                 cout << "No records for this customer.\n";
             }
         } else if (choice == 9) {
-            showCart(products, cart, countProducts);
+            showCart(products, cart, Product::count);
         } else if (choice >= 3 && choice <= 8) {
             string id;
             cout << "Enter product ID: ";
@@ -157,24 +157,24 @@ int shoppingMenu(bool customerOnly) {
                         cart[index] = quantity;
                     }
                 }
-                showCart(products, cart, countProducts);
+                showCart(products, cart, Product::count);
             } else if (choice == 5) {
                 if (activeProduct(id)) {
                     cout << "Product has an active order.\n";
                     continue;
                 }
-                for (int i = index; i < countProducts - 1; i++) {
+                for (int i = index; i < Product::count - 1; i++) {
                     products[i] = products[i + 1];
                     cart[i] = cart[i + 1];
                 }
-                countProducts--;
-                cart[countProducts] = 0;
+                Product::count--;
+                cart[Product::count] = 0;
                 if (!saveRecords()) {
                     cerr << "Product change not saved. Restart to reload records.\n";
                     return 1;
                 }
                 cout << "Product deleted.\n";
-            } else if (choice == 3 && countProducts == MAX_PRODUCTS) {
+            } else if (choice == 3 && Product::count == MAX_PRODUCTS) {
                 cout << "Catalogue is full.\n";
             } else {
                 string name, category;
@@ -202,8 +202,8 @@ int shoppingMenu(bool customerOnly) {
                 } else if (price < 1 || price > 1000000000 || stock < 0) {
                     cout << "Invalid price or stock.\n";
                 } else if (choice == 3) {
-                    products[countProducts].setProduct(id, name, category, price, stock);
-                    countProducts++;
+                    products[Product::count].setProduct(id, name, category, price, stock);
+                    Product::count++;
                     if (!saveRecords()) {
                         cerr << "Product change not saved. Restart to reload records.\n";
                         return 1;

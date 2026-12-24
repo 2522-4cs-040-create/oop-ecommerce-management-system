@@ -1,20 +1,20 @@
 #include "ShoppingMenu.h"
+#include "StoreReport.h"
+#include "OopDemo.h"
 
 void showOrders() {
-    if (orderCount == 0) cout << "No orders yet.\n";
-    for (int i = 0; i < orderCount; i++) {
+    if (Order::count == 0) cout << "No orders yet.\n";
+    for (int i = 0; i < Order::count; i++) {
         Order& order = orders[i];
-        cout << "Order #" << order.id << " | C-" << order.customerId << " | "
-             << customers[order.customerId - 1].name << " | Rs. " << order.total
-             << " | " << methods[order.method] << endl;
-        displayItems(order);
+        CustomerOrder bill(customers[order.customerId - 1], order);
+        bill.show();
     }
 }
 
 void salesReport() {
     long long sales = 0;
     int delivered = 0, cancelled = 0;
-    for (int i = 0; i < orderCount; i++) {
+    for (int i = 0; i < Order::count; i++) {
         if (orders[i].status == "Delivered") {
             sales += orders[i].total;
             delivered++;
@@ -22,7 +22,7 @@ void salesReport() {
         if (orders[i].status == "Cancelled") cancelled++;
     }
     cout << "Delivered: " << delivered << " | Cancelled: " << cancelled
-         << " | Active: " << orderCount - delivered - cancelled
+         << " | Active: " << Order::count - delivered - cancelled
          << " | Delivered sales: Rs. " << sales << endl;
 }
 
@@ -44,7 +44,7 @@ int adminMenu(const Admin& admin) {
                 getline(cin, search);
             }
             bool found = false;
-            for (int i = 0; i < countProducts; i++) {
+            for (int i = 0; i < Product::count; i++) {
                 if (choice == 2 || (choice == 3 && products[i].getId() == search)
                     || (choice == 4 && products[i].getName().find(search) != string::npos)) {
                     products[i].show();
@@ -62,6 +62,10 @@ int adminMenu(const Admin& admin) {
                      << customers[i].address << endl;
             }
         } else if (choice == 14) salesReport();
+        else if (choice == 15) {
+            inventoryReport();
+            orderReport();
+        } else if (choice == 16) oopDemo();
         else {
             string action;
             if (choice == 1) action = "addProduct";
@@ -91,7 +95,7 @@ int main(int argc, char* argv[]) {
     int result = startStore(argc, argv);
     if (result != -1) return result;
 
-    Admin admin(1, "Syed Muhammad Salik", "salik@ecommerce.com", "Store Operations");
+    static Admin admin(1, "Syed Muhammad Salik", "salik@ecommerce.com", "Store Operations");
     while (true) {
         cout << "\n1. Admin\n2. Customer\n0. Exit\nChoice: ";
         int choice;
