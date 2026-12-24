@@ -9,21 +9,25 @@ const methods = ['Cash on Delivery', 'Card (demo)', 'Bank Transfer (demo)']
 // Convert the C++ text records into the Customer Portal's existing objects.
 function decode(text) {
   const data = { customers: [], products: [], orders: [] }
+  let customerId = 0
   let order
   for (const line of text.split(/\r?\n/)) {
-    const [type, a, b, c, d, e] = line.split('\t')
-    if (type === 'STORE1') data.revision = Number(a)
-    if (type === 'C') data.customers.push({ id: data.customers.length + 1, name: a, contact: b })
+    const [type, a, b, c, d, e, f] = line.split('\t')
+    if (type === 'STORE2') data.revision = Number(a)
+    if (type === 'C' || type === 'D') customerId++
+    if (type === 'C') data.customers.push({ id: customerId, name: a, contact: b, phone: c, address: d })
     if (type === 'P') data.products.push({ id: a, name: b, category: c, price: Number(d), stock: Number(e) })
     if (type === 'O') {
       order = {
         checkoutId: Number(a), customerId: Number(b), date: Number(c) * 1000,
-        paymentMethod: methods[Number(d) - 1], paymentStatus: d === '1' ? 'Pending' : 'Paid (demo)',
-        status: 'Pending',
+        paymentMethod: methods[Number(d) - 1], status: f,
+        paymentStatus: d === '1' ? 'Pending' : 'Paid (demo)',
       }
     }
+    if (type === 'O' && f === 'Cancelled') order.paymentStatus = d === '1' ? 'Cancelled' : 'Refunded (demo)'
+    if (type === 'O' && f === 'Delivered' && d === '1') order.paymentStatus = 'Paid'
     if (type === 'I') data.orders.push({
-      ...order, orderId: data.orders.length + 1, productName: a,
+      ...order, orderId: data.orders.length + 1, productName: a, productId: d,
       quantity: Number(b), totalAmount: Number(b) * Number(c),
     })
   }
@@ -35,8 +39,21 @@ function encode(body) {
   const { action, revision, customerId, method, items, name, contact } = body
   const safe = value => typeof value === 'string' && value.trim() && !/[\r\n\t\0]/.test(value)
   if (!Number.isSafeInteger(revision)) return
-  if (action === 'customer' && safe(name) && safe(contact))
-    return [action, revision, name.trim(), contact.trim()]
+  const { id, category, price, stock, phone = '', address = '', status } = body
+  if (action === 'customer' || action === 'editCustomer') {
+    if (!safe(name) || !safe(contact) || (phone !== '' && !safe(phone)) || (address !== '' && !safe(address))) return
+    if (action === 'editCustomer' && !Number.isSafeInteger(id)) return
+    const fields = [action, revision]
+    if (action === 'editCustomer') fields.push(id)
+    return [...fields, name.trim(), contact.trim(), phone.trim(), address.trim()]
+  }
+  if (action === 'deleteCustomer' && Number.isSafeInteger(id)) return [action, revision, id]
+  if (action === 'status' && Number.isSafeInteger(id) && safe(status)) return [action, revision, id, status]
+  if (action === 'deleteProduct' && safe(id)) return [action, revision, id]
+  if (action === 'addProduct' || action === 'editProduct') {
+    if (!safe(id) || !safe(name) || !safe(category) || !Number.isSafeInteger(price) || !Number.isSafeInteger(stock)) return
+    return [action, revision, id.trim(), name.trim(), category.trim(), price, stock]
+  }
   if (action !== 'order' || !Number.isSafeInteger(customerId) || !methods.includes(method)
     || !Array.isArray(items) || !items.length || items.length > 100) return
   const fields = [action, revision, customerId, methods.indexOf(method) + 1, items.length]
@@ -52,7 +69,7 @@ function install(server) {
   mkdirSync(build, { recursive: true })
   const exe = join(build, 'customer-api-' + process.pid + '.exe')
   const file = process.env.CUSTOMER_STORE_PATH || join(root, 'customer-store.txt')
-  const compiler = spawnSync('g++', ['-std=c++17', 'Round1_Usman.cpp', '-o', exe], { cwd: root, encoding: 'utf8' })
+  const compiler = spawnSync('g++', ['-std=c++17', 'Backend/main.cpp', '-o', exe], { cwd: root, encoding: 'utf8' })
   if (compiler.status !== 0) throw new Error(compiler.stderr || 'Install g++ and add it to PATH.')
 
   server.middlewares.use('/api/customer', async (req, res) => {

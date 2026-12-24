@@ -1,9 +1,10 @@
-# oop-ecommerce-management-system
-OOP semester project for an e-commerce management system with a C++ backend and React frontend.
+# OOP E-Commerce Management System
 
-## Usman ka Customer Portal
+Salik (035) ka Admin aur Usman (040) ka Customer Portal ab ek C++ program aur ek data file use karte hain. Ye local semester demo hai. Real payments, login aur production access control is mein shamil nahi hain.
 
-PowerShell mein project root se start karo. Node.js, npm aur C++17 wala g++ PATH mein chahiye.
+## Windows par React chalao
+
+PowerShell mein project folder se ye commands chalao. Node.js, npm aur C++17 wala g++ PATH mein chahiye.
 
 ```powershell
 Set-Location Frontend
@@ -11,28 +12,49 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Dependencies installed hon to pehli dafa ke baad sirf `npm.cmd run dev` chalao.
-Vite start hote waqt C++ compile karta hai. C++ edit ke baad server restart karo.
-Terminal ka local URL kholo, Customer choose karo, customer select karo aur catalogue se cart mein items daalo.
-Place Order ke baad Order History aur Payment Records check karo.
+Dependencies pehle se installed hon to npm ci skip karo. Terminal ka URL browser mein kholo. Vite khud Backend/main.cpp compile karta hai. C++ edit ke baad server restart karo. Static dist folder akela API nahi chalata.
 
-### Console aur file
+## Demo
 
-Doosri PowerShell window mein project root se ye commands chalao.
+1. Admin > Products mein product add karo. ID, naam ya category se search karo. Price poore rupees mein aur stock zero ya zyada rakho.
+2. Customers mein naam, email ya phone enter karo. Doosra phone aur address optional hain. Order history wale customer ko delete nahi kar sakte.
+3. Main Menu > Customer se customer select karo. Product Catalogue mein products cart mein daalo. Shopping Cart mein quantity aur total dekh kar Place Order dabao.
+4. Admin > Orders mein poore order ka status badlo. Pending ya Shipped order ke products delete nahi honge. Cancel karne par stock wapas aata hai. Delivered aur Cancelled final hain.
+5. Sales & Billing mein bill, delivered sales aur products/orders ke text exports dekho. Overview ki Order Value mein active orders bhi shamil hain.
+6. Customer > Order History aur Payment Records check karo. Do tabs khuli hon to Refresh records dabao. Cash on Delivery delivery ke baad Paid dikhti hai. Card aur bank transfer demo hain.
+
+## C++ console
+
+Project root se alag PowerShell window mein chalao.
 
 ```powershell
-g++ -std=c++17 Round1_Usman.cpp -o usman.exe
-.\usman.exe
+g++ -std=c++17 -Wall -Wextra Backend/main.cpp -o store.exe
+.\store.exe
 ```
 
-- Dono interfaces project root ki `customer-store.txt` use karte hain. C++ har successful change par file save karta hai.
-- Console se product edit karne ke baad browser reload karo. Browser se changes ke baad console dobara kholo.
-- File mein C customer, P product, O order aur payment, I order item hai. END file ka aakhri record hai.
-- File read error aaye to original ki copy bana kar records check karo. File delete karne se purani history chali jayegi.
-- 100 products, 100 customers aur 100 orders ki limit hai. Cart temporary hai. Card aur bank payments demo hain.
-- Vite dev aur preview par `/api/customer` C++ program chalata hai. Sirf static dist folder serve karne se API nahi chalti.
-- Ye local demo hai. Sample data use karo. Admin Portal, purana localStorage aur Backend/main.cpp alag hain.
+1 se Admin aur 2 se Customer khulta hai. Admin options 1-6 products, 7-8 orders, 9 profile, 10-13 customers aur 14 sales report hain. Customer menu mein 10 se customer select karo. Console aur browser mein aik hi waqt changes hon to purana data overwrite nahi hoga. Console dobara kholo.
 
-### Test
+## Code samajhne ke liye
 
-Frontend folder mein `node --test tests/customer-api.test.js` temporary file par checkout aur validation check karta hai.
+- Backend/main.cpp mein main menu, Admin menu, orders aur report hain.
+- Backend/PortalUsers.h mein User parent class aur Admin, Customer child classes hain.
+- Backend/Store.h mein Product aur Order ki classes hain.
+- Backend/AdminActions.h mein product/customer CRUD, order status aur cancellation hain.
+- Backend/ShoppingMenu.h mein cart aur checkout ka console menu hai.
+- Backend/CustomerStore.h mein load, save aur checkout hain.
+- Frontend/customerApi.js React ki /api/customer request C++ program tak le jata hai.
+- Round1_Usman.cpp alag practice entry point hai. Dono main files ko ek command mein compile mat karo.
+
+## Data aur testing
+
+Project root ki customer-store.txt pehli request par banti hai. Browser localStorage aur purani products.txt, customers.txt aur orders.txt automatically import nahi hotin. Purani STORE1 file mein har ordered product ka unique naam match hona chahiye. Save karne ke baad format STORE2 ho jata hai. Purani file use karne se pehle backup rakho.
+
+C customer, D deleted customer ki reserved ID, P product, O order aur I order ki item hai. END file ka aakhri record hai. Arrays mein 100 products, 100 customer IDs aur 100 orders ki limit hai. Cart temporary hai. File error aaye to original ka backup banao aur records check karo.
+
+Frontend folder mein tests alag temporary data use karte hain.
+
+```powershell
+node --test tests/customer-api.test.js
+npm.cmd run lint
+npm.cmd run build
+```

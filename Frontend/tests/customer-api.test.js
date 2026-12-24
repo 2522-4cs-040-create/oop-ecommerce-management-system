@@ -47,6 +47,42 @@ test('C++ customer records survive restart and reject invalid checkouts', async 
     await request(order, 400)
     assert.deepEqual(await request(), saved)
 
+    let revision = saved.revision
+    async function change(action, fields, expected = 200) {
+      const result = await request({ ...fields, action, revision }, expected)
+      if (expected === 200) revision = result.revision
+      return result
+    }
+    await change('deleteProduct', { id: 'P-101' }, 400)
+    await change('deleteCustomer', { id: order.customerId }, 400)
+    await change('status', { id: 501, status: 'Invalid' }, 400)
+    const shipped = await change('status', { id: 501, status: 'Shipped' })
+    assert.ok(shipped.orders.every(item => item.status === 'Shipped'))
+    const cancelled = await change('status', { id: 501, status: 'Cancelled' })
+    assert.deepEqual(cancelled.products, data.products)
+    await change('status', { id: 501, status: 'Cancelled' }, 400)
+    assert.deepEqual(await request(), cancelled)
+
+    const product = { id: 'P-103', name: 'Lamp', category: 'Home', price: 200, stock: 10 }
+    await change('addProduct', { ...product, price: 0 }, 400)
+    await change('addProduct', product)
+    await change('addProduct', product, 400)
+    const edited = await change('editProduct', { ...product, price: 250 })
+    assert.equal(edited.products.at(-1).price, 250)
+    await change('order', { ...order, items: [{ id: product.id, quantity: 2 }] })
+    const delivered = await change('status', { id: 502, status: 'Delivered' })
+    assert.equal(delivered.orders[0].paymentStatus, 'Paid')
+    await change('status', { id: 502, status: 'Cancelled' }, 400)
+    const removed = await change('deleteProduct', { id: product.id })
+    assert.equal(removed.orders[0].productName, product.name)
+    assert.equal(removed.orders[0].totalAmount, 500)
+
+    await change('editCustomer', { id: 2, name: 'Customer B', contact: 'b@example.com', address: 'Karachi' })
+    assert.equal((await request()).customers[1].address, 'Karachi')
+    const people = await change('deleteCustomer', { id: 2 })
+    assert.deepEqual(people.customers.map(c => c.id), [1, 3, 4])
+    assert.deepEqual(await request(), people)
+
     const truncated = readFileSync(file, 'utf8').split('END')[0]
     writeFileSync(file, truncated)
     await request(null, 500)

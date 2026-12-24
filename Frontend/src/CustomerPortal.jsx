@@ -1,5 +1,6 @@
+import { requestRecords } from './records'
 import { useEffect, useState } from 'react'
-import { CreditCard, FileText, Package, ShoppingCart, Store, Users } from 'lucide-react'
+import { RefreshCw, CreditCard, FileText, Package, ShoppingCart, Store, Users } from 'lucide-react'
 import './customer.css'
 
 const currentRound = 4
@@ -17,17 +18,6 @@ const currency = new Intl.NumberFormat('en-PK', { maximumFractionDigits: 2 })
 const price = amount => 'Rs. ' + currency.format(amount)
 const customerIdLabel = id => 'C-' + id
 const initials = name => name.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase()
-
-async function requestRecords(body) {
-  const response = await fetch('/api/customer', body ? {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  } : {})
-  const data = await response.json()
-  if (!response.ok) throw new Error(data.error)
-  return data
-}
 
 function getCartRows(cart, products) {
   return Object.entries(cart).map(([id, quantity]) => ({
@@ -124,7 +114,7 @@ export default function CustomerPortal({ onBack }) {
     if (busy) return
     setBusy(true)
     try {
-      const data = await requestRecords({ ...body, revision })
+      const data = await requestRecords(body && { ...body, revision })
       setRecords(data)
       return data
     } catch (error) {
@@ -192,6 +182,9 @@ export default function CustomerPortal({ onBack }) {
       <aside className="ec-sidebar">
         <div className="ec-brand"><span><Store size={20} /></span><div><strong>E-Commerce</strong><small>Management System</small></div></div>
         <button type="button" className="ec-nav" onClick={onBack}><Store size={17} /> Main Menu</button>
+        <button type="button" className="ec-nav" disabled={busy} onClick={async () => {
+          if (await save()) setMessage('Records refreshed.')
+        }}><RefreshCw size={17} /> Refresh records</button>
         <nav aria-label="Customer screens" inert={busy}>
           {screens.map(([name, Icon, round]) => (
             <button type="button" key={name} className="ec-nav" aria-current={screen === name ? 'page' : undefined}
@@ -212,7 +205,7 @@ export default function CustomerPortal({ onBack }) {
           </div>
         </header>
         <main className="ec-main">
-          {busy && <p role="status">Loading records?</p>}
+          {busy && <p role="status">Loading records...</p>}
           {!busy && !revision && <button onClick={() => window.location.reload()}>Retry connection</button>}
           {message && <p className="ec-notice" role="status">{message}</p>}
           {screen === 'Customer Records' && (

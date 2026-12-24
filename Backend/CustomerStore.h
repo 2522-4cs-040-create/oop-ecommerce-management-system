@@ -6,7 +6,7 @@
 
 // Product aur Order classes Round1_Usman.cpp mein hain.
 struct CustomerRecord {
-    string name, contact;
+    string name, contact, phone = "", address = "";
 };
 
 const int MAX_PRODUCTS = 100;
@@ -53,9 +53,14 @@ int findProduct(string id) {
 
 // Har line mein fields tab se alag hain. END se adhoori file pakri jati hai.
 void writeRecords(ostream& out) {
-    out << "STORE1\t" << revision << '\n';
+    out << "STORE2\t" << revision << '\n';
     for (int i = 0; i < customerCount; i++) {
-        out << "C\t" << customers[i].name << '\t' << customers[i].contact << '\n';
+        if (customers[i].name.empty()) {
+            out << "D\n";
+            continue;
+        }
+        out << "C\t" << customers[i].name << '\t' << customers[i].contact
+            << '\t' << customers[i].phone << '\t' << customers[i].address << '\n';
     }
     for (int i = 0; i < countProducts; i++) {
         Product& p = products[i];
@@ -65,7 +70,12 @@ void writeRecords(ostream& out) {
     for (int i = 0; i < orderCount; i++) {
         Order& o = orders[i];
         out << "O\t" << o.id << '\t' << o.customerId << '\t' << o.date << '\t'
-            << o.method << '\t' << o.total << '\n' << o.items;
+            << o.method << '\t' << o.total << '\t' << o.status << '\n';
+        for (int j = 0; j < o.itemCount; j++) {
+            OrderItem& item = o.items[j];
+            out << "I\t" << item.name << '\t' << item.quantity << '\t' << item.price
+                << '\t' << item.productId << '\n';
+        }
     }
     out << "END\n";
 }
@@ -83,8 +93,9 @@ bool loadRecords() {
     }
     ifstream file(fileName);
     string tag, line;
-    if (!(file >> tag >> revision) || tag != "STORE1" || revision < 1 || revision >= INT_MAX)
+    if (!(file >> tag >> revision) || (tag != "STORE1" && tag != "STORE2") || revision < 1 || revision >= INT_MAX)
         return false;
+    bool oldFormat = tag == "STORE1";
     getline(file, line);
     if (!line.empty()) return false;
     long long remaining = 0;
@@ -93,12 +104,22 @@ bool loadRecords() {
         istringstream row(line);
         getline(row, tag, '\t');
         if (tag != "I" && remaining != 0) return false;
-        if (tag == "C") {
+        if (tag == "D" && !oldFormat) {
+            if (customerCount >= 100) return false;
+            customerCount++;
+        } else if (tag == "C") {
             string name, contact;
             getline(row, name, '\t');
-            getline(row, contact);
+            string phone, address;
+            getline(row, contact, '\t');
+            if (!oldFormat) {
+                getline(row, phone, '\t');
+                getline(row, address);
+                if (!phone.empty() && !validContact(phone)) return false;
+                if (!address.empty() && !validText(address, 160)) return false;
+            }
             if (customerCount >= 100 || !validText(name, 80) || !validContact(contact)) return false;
-            customers[customerCount++] = {name, contact};
+            customers[customerCount++] = {name, contact, phone, address};
         } else if (tag == "P") {
             string id, name, category;
             int price, stock;
@@ -112,19 +133,44 @@ bool loadRecords() {
         } else if (tag == "O") {
             if (orderCount >= 100) return false;
             Order& o = orders[orderCount];
-            if (!(row >> o.id >> o.customerId >> o.date >> o.method >> o.total) || !row.eof()
+            if (!(row >> o.id >> o.customerId >> o.date >> o.method >> o.total)) return false;
+            if (!oldFormat && !(row >> o.status)) return false;
+            if (!row.eof() || (o.status != "Pending" && o.status != "Shipped" && o.status != "Delivered" && o.status != "Cancelled")
                 || o.id != 501 + orderCount || o.customerId < 1 || o.customerId > customerCount
-                || o.method < 1 || o.method > 3 || o.date <= 0 || o.total <= 0) return false;
+                || customers[o.customerId - 1].name.empty() || o.method < 1 || o.method > 3 || o.date <= 0 || o.total <= 0) return false;
             remaining = o.total;
             orderCount++;
         } else if (tag == "I") {
-            string name;
-            int quantity, price;
-            getline(row, name, '\t');
-            if (!validText(name, 80) || !(row >> quantity >> price) || !row.eof()
-                || quantity < 1 || price < 1 || remaining < 1LL * quantity * price) return false;
-            remaining -= 1LL * quantity * price;
-            orders[orderCount - 1].items += line + "\n";
+            if (orderCount == 0) return false;
+            Order& order = orders[orderCount - 1];
+            if (order.itemCount >= 100) return false;
+            OrderItem& item = order.items[order.itemCount++];
+            getline(row, item.name, '\t');
+            if (!validText(item.name, 80) || !(row >> item.quantity >> item.price)
+                || item.quantity < 1 || item.price < 1) return false;
+            if (oldFormat) {
+                // Purani file mein product ID nahi thi. Sirf unique name se match karo.
+                int matches = 0;
+                for (int i = 0; i < countProducts; i++) {
+                    if (products[i].getName() == item.name) {
+                        item.productId = products[i].getId();
+                        matches++;
+                    }
+                }
+                if (matches != 1) return false;
+            } else {
+                if (row.get() != '\t') return false;
+                getline(row, item.productId);
+                if (!validText(item.productId, 40)) return false;
+            }
+            if (!row.eof()) return false;
+            for (int j = 0; j < order.itemCount - 1; j++) {
+                if (order.items[j].productId == item.productId) return false;
+            }
+            if ((order.status == "Pending" || order.status == "Shipped")
+                && findProduct(item.productId) == -1) return false;
+            remaining -= 1LL * item.quantity * item.price;
+            if (remaining < 0) return false;
         } else return false;
     }
     return false;
@@ -140,7 +186,7 @@ bool saveRecords() {
     string tag;
     int saved;
     if (revision == 0) ok = !filesystem::exists(fileName);
-    else ok = (old >> tag >> saved) && tag == "STORE1" && saved == revision;
+    else ok = (old >> tag >> saved) && (tag == "STORE1" || tag == "STORE2") && saved == revision;
     old.close();
     if (ok) {
         revision++;
@@ -158,7 +204,7 @@ const string methods[] = {"", "Cash on Delivery", "Card (demo)", "Bank Transfer 
 
 // Console aur React dono isi function se stock aur order save karte hain.
 string checkout(int cart[], int customerId, int method) {
-    if (customerId < 1 || customerId > customerCount) return "Select a valid customer.";
+    if (customerId < 1 || customerId > customerCount || customers[customerId - 1].name.empty()) return "Select a valid customer.";
     if (method < 1 || method > 3) return "Invalid payment method.";
     if (orderCount >= 100) return "Order list is full.";
     Order& order = orders[orderCount];
@@ -167,7 +213,7 @@ string checkout(int cart[], int customerId, int method) {
     order.method = method;
     order.date = time(nullptr);
     order.total = 0;
-    order.items = "";
+    order.itemCount = 0;
     for (int i = 0; i < countProducts; i++) {
         if (cart[i] == 0) continue;
         if (cart[i] < 0 || cart[i] > products[i].getStock()) return "Invalid quantity or insufficient stock.";
@@ -175,7 +221,8 @@ string checkout(int cart[], int customerId, int method) {
         long long subtotal = 1LL * price * cart[i];
         if (subtotal > 9007199254740991LL - order.total) return "Total is too large.";
         order.total += subtotal;
-        order.items += "I\t" + products[i].getName() + "\t" + to_string(cart[i]) + "\t" + to_string(price) + "\n";
+        order.items[order.itemCount] = {products[i].getId(), products[i].getName(), cart[i], price};
+        order.itemCount++;
     }
     if (order.total == 0) return "Cart is empty.";
     for (int i = 0; i < countProducts; i++) {
@@ -186,23 +233,13 @@ string checkout(int cart[], int customerId, int method) {
     return "";
 }
 
+#include "AdminActions.h"
+
 string apiRequest(string action) {
     if (action == "load") return "";
     int version;
     if (!readNumber(version) || version != revision) return "Records changed. Refresh and review your cart.";
-    if (action == "customer") {
-        string name, contact;
-        getline(cin, name);
-        getline(cin, contact);
-        if (customerCount >= 100) return "Customer list is full.";
-        if (!validText(name, 80) || !validContact(contact)) return "Enter a valid name and phone or email.";
-        for (int i = 0; i < customerCount; i++) {
-            if (customers[i].contact == contact) return "Contact already registered.";
-        }
-        customers[customerCount++] = {name, contact};
-        return "";
-    }
-    if (action != "order") return "Invalid action.";
+    if (action != "order") return adminRequest(action);
     int customer, method, lines;
     if (!readNumber(customer) || !readNumber(method) || !readNumber(lines)
         || lines < 1 || lines > countProducts) return "Invalid checkout.";
