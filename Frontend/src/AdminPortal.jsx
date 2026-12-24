@@ -1,4 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import { requestRecords, groupOrders } from './records'
+import { Customers, Reports } from './AdminRecords'
+import { useState, useEffect, useMemo } from 'react';
 import {
   LayoutDashboard,
   Package,
@@ -14,25 +16,9 @@ import {
   AlertCircle,
   CheckCircle2,
   ArrowUpDown,
-  Download,
-  Upload,
-  RotateCcw,
+  ChartColumn,
+  Users,
 } from 'lucide-react';
-
-const INITIAL_PRODUCTS = [
-  { id: 101, name: 'Mechanical Keyboard', category: 'Electronics', price: 8750, stock: 18 },
-  { id: 102, name: 'Wireless Ergonomic Mouse', category: 'Electronics', price: 4200, stock: 34 },
-  { id: 103, name: '27-inch IPS Monitor', category: 'Displays', price: 54000, stock: 6 },
-  { id: 104, name: 'USB-C Docking Station', category: 'Accessories', price: 11500, stock: 12 },
-  { id: 105, name: 'Laptop Stand Aluminum', category: 'Accessories', price: 3200, stock: 4 },
-];
-
-const INITIAL_ORDERS = [
-  { orderId: 501, customerId: 1, productId: 101, quantity: 2, totalAmount: 17500, status: 'Pending' },
-  { orderId: 502, customerId: 2, productId: 103, quantity: 1, totalAmount: 54000, status: 'Shipped' },
-  { orderId: 503, customerId: 3, productId: 102, quantity: 1, totalAmount: 4200, status: 'Delivered' },
-  { orderId: 504, customerId: 1, productId: 104, quantity: 1, totalAmount: 11500, status: 'Cancelled' },
-];
 
 const ORDER_STATUSES = ['Pending', 'Shipped', 'Delivered', 'Cancelled'];
 
@@ -50,78 +36,26 @@ const formatPKR = (amount) =>
     maximumFractionDigits: 0,
   }).format(Number(amount) || 0);
 
-const parseProductsTxt = (text) => {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const parsed = [];
-  for (const line of lines) {
-    const parts = line.split('|');
-    if (parts.length !== 5) continue;
-    const id = parseInt(parts[0], 10);
-    const name = parts[1].trim();
-    const category = parts[2].trim();
-    const price = parseFloat(parts[3]);
-    const stock = parseInt(parts[4], 10);
-    if (!Number.isNaN(id) && name && !Number.isNaN(price) && !Number.isNaN(stock)) {
-      parsed.push({ id, name, category, price, stock });
-    }
-  }
-  return parsed;
-};
-
-const parseOrdersTxt = (text) => {
-  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-  const parsed = [];
-  for (const line of lines) {
-    const parts = line.split('|');
-    if (parts.length !== 6) continue;
-    const orderId = parseInt(parts[0], 10);
-    const customerId = parseInt(parts[1], 10);
-    const productId = parseInt(parts[2], 10);
-    const quantity = parseInt(parts[3], 10);
-    const totalAmount = parseFloat(parts[4]);
-    const status = parts[5].trim();
-    if (
-      !Number.isNaN(orderId) &&
-      !Number.isNaN(customerId) &&
-      !Number.isNaN(productId) &&
-      !Number.isNaN(quantity) &&
-      !Number.isNaN(totalAmount) &&
-      ORDER_STATUSES.includes(status)
-    ) {
-      parsed.push({ orderId, customerId, productId, quantity, totalAmount, status });
-    }
-  }
-  return parsed;
-};
-
-const serializeProductsTxt = (products) =>
-  products.map((p) => `${p.id}|${p.name}|${p.category}|${p.price}|${p.stock}`).join('\n');
-
-const serializeOrdersTxt = (orders) =>
-  orders
-    .map((o) => `${o.orderId}|${o.customerId}|${o.productId}|${o.quantity}|${o.totalAmount}|${o.status}`)
-    .join('\n');
-
 export default function AdminPortal() {
   const [activeTab, setActiveTab] = useState('overview');
 
-  const [products, setProducts] = useState(() => {
-    try {
-      const saved = localStorage.getItem('ecom_products');
-      return saved ? JSON.parse(saved) : INITIAL_PRODUCTS;
-    } catch {
-      return INITIAL_PRODUCTS;
-    }
-  });
+  const [records, setRecords] = useState({ products: [], orders: [], customers: [] })
+  const [busy, setBusy] = useState(true)
+  const [failure, setFailure] = useState('')
+  const { products, customers, revision } = records
+  const orders = useMemo(() => groupOrders(records.orders), [records.orders])
 
-  const [orders, setOrders] = useState(() => {
-    try {
-      const saved = localStorage.getItem('ecom_orders');
-      return saved ? JSON.parse(saved) : INITIAL_ORDERS;
-    } catch {
-      return INITIAL_ORDERS;
-    }
-  });
+  useEffect(() => {
+    let active = true
+    requestRecords().then(data => {
+      if (active) setRecords(data)
+    }).catch(error => {
+      if (active) setFailure(error.message)
+    }).finally(() => {
+      if (active) setBusy(false)
+    })
+    return () => { active = false }
+  }, [])
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('id-asc');
@@ -138,25 +72,25 @@ export default function AdminPortal() {
   });
   const [formError, setFormError] = useState('');
 
-  const [productsTxtInput, setProductsTxtInput] = useState('');
-  const [ordersTxtInput, setOrdersTxtInput] = useState('');
   const [toast, setToast] = useState(null);
 
-  useEffect(() => {
-    localStorage.setItem('ecom_products', JSON.stringify(products));
-  }, [products]);
-
-  useEffect(() => {
-    localStorage.setItem('ecom_orders', JSON.stringify(orders));
-  }, [orders]);
-
-  useEffect(() => {
-    setProductsTxtInput(serializeProductsTxt(products));
-  }, [products]);
-
-  useEffect(() => {
-    setOrdersTxtInput(serializeOrdersTxt(orders));
-  }, [orders]);
+  async function save(body) {
+    if (busy) return false
+    setBusy(true)
+    setFailure('')
+    try {
+      const data = await requestRecords(body && { ...body, revision })
+      setRecords(data)
+      showToast('success', body ? 'Changes saved.' : 'Records refreshed.')
+      return true
+    } catch (error) {
+      if (drawerOpen) setFormError(error.message)
+      setFailure(error.message)
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const showToast = (type, message) => {
     setToast({ type, message });
@@ -169,7 +103,7 @@ export default function AdminPortal() {
   const getActiveOrderForProduct = (productId) =>
     orders.find(
       (o) =>
-        o.productId === productId &&
+        o.items.some(item => item.productId === productId) &&
         (o.status === 'Pending' || o.status === 'Shipped')
     );
 
@@ -178,7 +112,7 @@ export default function AdminPortal() {
     const list = products.filter(
       (p) =>
         !q ||
-        String(p.id).includes(q) ||
+        p.id.toLowerCase().includes(q) ||
         p.name.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q)
     );
@@ -187,7 +121,7 @@ export default function AdminPortal() {
       if (sortBy === 'price-desc') return b.price - a.price;
       if (sortBy === 'name-asc') return a.name.localeCompare(b.name);
       if (sortBy === 'stock-asc') return a.stock - b.stock;
-      return a.id - b.id;
+      return a.id.localeCompare(b.id, 'en', {numeric: true});
     });
   }, [products, searchQuery, sortBy]);
 
@@ -210,7 +144,9 @@ export default function AdminPortal() {
 
   const openAddDrawer = () => {
     setEditingId(null);
-    const nextId = products.length ? Math.max(...products.map((p) => p.id)) + 1 : 101;
+    let nextNumber = 101
+    while (products.some(product => product.id === 'P-' + nextNumber)) nextNumber++
+    const nextId = 'P-' + nextNumber
     setFormState({ id: String(nextId), name: '', category: 'Electronics', price: '', stock: '' });
     setFormError('');
     setDrawerOpen(true);
@@ -229,100 +165,43 @@ export default function AdminPortal() {
     setDrawerOpen(true);
   };
 
-  const handleSaveProduct = (e) => {
-    e.preventDefault();
-    const id = parseInt(formState.id, 10);
-    const name = formState.name.trim();
-    const category = formState.category.trim();
-    const price = parseFloat(formState.price);
-    const stock = parseInt(formState.stock, 10);
-
-    if (Number.isNaN(id) || id <= 0) return setFormError('Product ID must be a positive integer.');
-    if (!name) return setFormError('Product name is required.');
-    if (!category) return setFormError('Category is required.');
-    if (Number.isNaN(price) || price < 0) return setFormError('Price must be 0 or greater.');
-    if (Number.isNaN(stock) || stock < 0) return setFormError('Stock quantity must be 0 or greater.');
-
-    if (editingId === null) {
-      if (products.some((p) => p.id === id)) {
-        return setFormError(`Product ID ${id} already exists.`);
-      }
-      setProducts((prev) => [...prev, { id, name, category, price, stock }]);
-      showToast('success', `Added product #${id} (${name}).`);
-    } else {
-      setProducts((prev) =>
-        prev.map((p) => (p.id === editingId ? { ...p, name, category, price, stock } : p))
-      );
-      showToast('success', `Updated product #${editingId}.`);
+  async function handleSaveProduct(event) {
+    event.preventDefault()
+    const { id, name, category, price, stock } = formState
+    if (!id.trim() || !name.trim() || !category.trim() || !price || !stock) {
+      setFormError('Complete all product fields.')
+      return
     }
-    setDrawerOpen(false);
-  };
-
-  const handleDeleteProduct = (product) => {
-    const blockingOrder = getActiveOrderForProduct(product.id);
-    if (blockingOrder) {
-      showToast(
-        'error',
-        `Cannot delete #${product.id}: linked to active Order #${blockingOrder.orderId} (${blockingOrder.status}).`
-      );
-      return;
+    const action = editingId === null ? 'addProduct' : 'editProduct'
+    if (await save({ action, id, name, category, price: Number(price), stock: Number(stock) })) {
+      setDrawerOpen(false)
     }
-    setProducts((prev) => prev.filter((p) => p.id !== product.id));
-    showToast('success', `Deleted product #${product.id} (${product.name}).`);
-  };
+  }
 
-  const handleUpdateOrderStatus = (orderId, newStatus) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.orderId === orderId ? { ...o, status: newStatus } : o))
-    );
-    showToast('success', `Order #${orderId} updated to ${newStatus}.`);
-  };
-
-  const handleImportProducts = () => {
-    const parsed = parseProductsTxt(productsTxtInput);
-    if (!parsed.length) {
-      showToast('error', 'No valid lines found. Format: id|name|category|price|stock');
-      return;
+  function handleDeleteProduct(product) {
+    if (getActiveOrderForProduct(product.id)) {
+      showToast('error', 'This product has an active order.')
+      return
     }
-    setProducts(parsed);
-    showToast('success', `Imported ${parsed.length} products from products.txt format.`);
-  };
+    if (confirm('Delete ' + product.name + '?')) save({ action: 'deleteProduct', id: product.id })
+  }
 
-  const handleImportOrders = () => {
-    const parsed = parseOrdersTxt(ordersTxtInput);
-    if (!parsed.length) {
-      showToast('error', 'No valid lines found. Format: orderId|customerId|productId|qty|total|status');
-      return;
-    }
-    setOrders(parsed);
-    showToast('success', `Imported ${parsed.length} orders from orders.txt format.`);
-  };
-
-  const copyToClipboard = async (text, label) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('success', `Copied ${label} to clipboard.`);
-    } catch {
-      showToast('error', 'Clipboard copy failed. Please select and copy manually.');
-    }
-  };
-
-  const handleResetDemo = () => {
-    setProducts(INITIAL_PRODUCTS);
-    setOrders(INITIAL_ORDERS);
-    showToast('success', 'Restored default sample dataset.');
-  };
+  function handleUpdateOrderStatus(id, status) {
+    if (status === 'Cancelled' && !confirm('Cancel order #' + id + ' and restore stock?')) return
+    save({action:'status', id, status})
+  }
 
   const navItems = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
     { id: 'products', label: 'Products', icon: Package, count: products.length },
     { id: 'orders', label: 'Orders', icon: ShoppingCart, count: orders.length },
-    { id: 'sync', label: 'Data Sync (.txt)', icon: RefreshCw },
+    { id: 'customers', label: 'Customers', icon: Users, count: customers.length },
+    { id: 'reports', label: 'Sales & Billing', icon: ChartColumn },
     { id: 'profile', label: 'Admin Profile', icon: UserCheck },
   ];
 
   return (
-    <div className="min-h-screen bg-[#FAFAFA] text-zinc-900 font-sans antialiased flex">
+    <div inert={busy} className="min-h-screen bg-[#FAFAFA] text-zinc-900 font-sans antialiased flex">
       {/* Sidebar */}
       <aside className="w-60 shrink-0 bg-white border-r border-zinc-200 flex flex-col">
         <div className="h-14 px-5 flex items-center gap-2.5 border-b border-zinc-200">
@@ -373,11 +252,11 @@ export default function AdminPortal() {
 
         <div className="p-3 border-t border-zinc-200">
           <button
-            onClick={handleResetDemo}
+            onClick={() => save()}
             className="w-full flex items-center justify-center gap-2 px-3 py-1.5 rounded-md border border-zinc-200 text-xs font-medium text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Sample Data
+            <RefreshCw className="w-3.5 h-3.5" />
+            Refresh records
           </button>
         </div>
       </aside>
@@ -394,7 +273,7 @@ export default function AdminPortal() {
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded border border-zinc-200 bg-zinc-50 text-[11px] font-medium text-zinc-600">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              C++ MVC Schema Synced
+              {busy ? 'Loading...' : revision ? 'C++ records' : 'Offline'}
             </span>
             {activeTab === 'products' && (
               <button
@@ -409,12 +288,18 @@ export default function AdminPortal() {
         </header>
 
         <main className="flex-1 p-6 max-w-6xl w-full mx-auto">
+          {failure && <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+            {failure} <button className="underline cursor-pointer" onClick={() => save()}>Refresh records</button>
+          </div>}
+          {!revision && !failure && <p>Loading records...</p>}
+          {activeTab === 'customers' && <Customers customers={customers} save={save} />}
+          {activeTab === 'reports' && <Reports products={products} customers={customers} orders={orders} />}
           {/* OVERVIEW */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white border border-zinc-200 rounded-lg p-4">
-                  <div className="text-xs font-medium text-zinc-500">Order Revenue</div>
+                  <div className="text-xs font-medium text-zinc-500">Order Value</div>
                   <div className="text-2xl font-semibold tracking-tight tabular-nums text-zinc-950 mt-1.5">
                     {formatPKR(metrics.totalRevenue)}
                   </div>
@@ -457,12 +342,13 @@ export default function AdminPortal() {
                     </button>
                   </div>
                   <div className="divide-y divide-zinc-100">
+                    {!orders.length && <p className="p-4 text-xs text-zinc-500">No orders yet.</p>}
                     {orders.slice(0, 5).map((o) => (
                       <div key={o.orderId} className="px-4 py-2.5 flex items-center justify-between text-xs">
                         <div>
                           <span className="font-medium text-zinc-950 tabular-nums">#{o.orderId}</span>
                           <span className="text-zinc-500 ml-2 tabular-nums">
-                            Product #{o.productId} · Qty {o.quantity}
+                            {o.items.length} product(s) · Qty {o.quantity}
                           </span>
                         </div>
                         <div className="flex items-center gap-3">
@@ -482,7 +368,7 @@ export default function AdminPortal() {
 
                 <div className="bg-white border border-zinc-200 rounded-lg">
                   <div className="px-4 py-3 border-b border-zinc-200 flex items-center justify-between">
-                    <h2 className="text-xs font-semibold text-zinc-950">FR-04 Protected Products</h2>
+                    <h2 className="text-xs font-semibold text-zinc-950">Products in active orders</h2>
                     <span className="text-[11px] text-zinc-500">Active order lock</span>
                   </div>
                   <div className="divide-y divide-zinc-100">
@@ -662,21 +548,20 @@ export default function AdminPortal() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-100 text-sm">
+                    {!filteredOrders.length && <tr><td className="p-5 text-zinc-500" colSpan={6}>No matching orders.</td></tr>}
                     {filteredOrders.map((o) => {
-                      const prod = products.find((p) => p.id === o.productId);
+                      const person = customers.find(c => c.id === o.customerId);
                       return (
                         <tr key={o.orderId} className="hover:bg-zinc-50/70">
                           <td className="py-2.5 px-4 font-mono text-xs text-zinc-900 tabular-nums">
                             #{o.orderId}
                           </td>
                           <td className="py-2.5 px-4 text-xs text-zinc-600 tabular-nums">
-                            C-{o.customerId}
+                            C-{o.customerId} {person?.name}
                           </td>
                           <td className="py-2.5 px-4 text-xs">
-                            <span className="font-medium text-zinc-950">
-                              {prod ? prod.name : 'Removed Product'}
-                            </span>
-                            <span className="text-zinc-400 ml-1.5 tabular-nums">#{o.productId}</span>
+                            {o.items.map(item => <div key={item.orderId}>{item.productId} {item.productName} x {item.quantity}</div>)}
+                            <small>{o.paymentMethod} / {o.paymentStatus}</small>
                           </td>
                           <td className="py-2.5 px-4 text-right text-xs tabular-nums text-zinc-700">
                             {o.quantity}
@@ -686,11 +571,13 @@ export default function AdminPortal() {
                           </td>
                           <td className="py-2.5 px-4">
                             <select
+                              aria-label={'Status for order ' + o.orderId}
+                              disabled={o.status === 'Cancelled' || o.status === 'Delivered'}
                               value={o.status}
                               onChange={(e) => handleUpdateOrderStatus(o.orderId, e.target.value)}
                               className={`px-2 py-1 rounded border text-[11px] font-medium focus:outline-none cursor-pointer ${STATUS_BADGE[o.status]}`}
                             >
-                              {ORDER_STATUSES.map((st) => (
+                              {ORDER_STATUSES.filter(st => st !== 'Pending' || o.status === 'Pending').map((st) => (
                                 <option key={st} value={st} className="bg-white text-zinc-900">
                                   {st}
                                 </option>
@@ -702,77 +589,6 @@ export default function AdminPortal() {
                     })}
                   </tbody>
                 </table>
-              </div>
-            </div>
-          )}
-
-          {/* DATA SYNC (.txt) */}
-          {activeTab === 'sync' && (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white border border-zinc-200 rounded-lg p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-zinc-950">Backend/Data/products.txt</h2>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      Format: <code className="text-[11px] bg-zinc-100 px-1 rounded">id|name|category|price|stock</code>
-                    </p>
-                  </div>
-                </div>
-                <textarea
-                  value={productsTxtInput}
-                  onChange={(e) => setProductsTxtInput(e.target.value)}
-                  rows={8}
-                  className="w-full p-3 font-mono text-xs bg-zinc-50 border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleImportProducts}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-950 text-white text-xs font-medium hover:bg-zinc-800 cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Import into Dashboard
-                  </button>
-                  <button
-                    onClick={() => copyToClipboard(serializeProductsTxt(products), 'products.txt')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-zinc-700 text-xs font-medium hover:bg-zinc-50 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Copy Export
-                  </button>
-                </div>
-              </div>
-
-              <div className="bg-white border border-zinc-200 rounded-lg p-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="text-sm font-semibold text-zinc-950">Backend/Data/orders.txt</h2>
-                    <p className="text-xs text-zinc-500 mt-0.5">
-                      Format: <code className="text-[11px] bg-zinc-100 px-1 rounded">orderId|customerId|productId|qty|total|status</code>
-                    </p>
-                  </div>
-                </div>
-                <textarea
-                  value={ordersTxtInput}
-                  onChange={(e) => setOrdersTxtInput(e.target.value)}
-                  rows={8}
-                  className="w-full p-3 font-mono text-xs bg-zinc-50 border border-zinc-200 rounded-md focus:outline-none focus:ring-1 focus:ring-zinc-950"
-                />
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleImportOrders}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-zinc-950 text-white text-xs font-medium hover:bg-zinc-800 cursor-pointer"
-                  >
-                    <Upload className="w-3.5 h-3.5" />
-                    Import into Dashboard
-                  </button>
-                  <button
-                    onClick={() => copyToClipboard(serializeOrdersTxt(orders), 'orders.txt')}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-zinc-200 bg-white text-zinc-700 text-xs font-medium hover:bg-zinc-50 cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    Copy Export
-                  </button>
-                </div>
               </div>
             </div>
           )}
@@ -805,7 +621,7 @@ export default function AdminPortal() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-zinc-500">Access Scope</span>
-                  <span className="text-zinc-900">Full Product & Order Management (FR-04 Enabled)</span>
+                  <span className="text-zinc-900">Products, customers, orders and reports</span>
                 </div>
               </div>
             </div>
@@ -839,7 +655,8 @@ export default function AdminPortal() {
               <div>
                 <label className="block text-xs font-medium text-zinc-700 mb-1">Product ID</label>
                 <input
-                  type="number"
+                  type="text"
+                  maxLength={40}
                   disabled={editingId !== null}
                   value={formState.id}
                   onChange={(e) => setFormState({ ...formState, id: e.target.value })}
@@ -872,8 +689,8 @@ export default function AdminPortal() {
                   <label className="block text-xs font-medium text-zinc-700 mb-1">Price (PKR)</label>
                   <input
                     type="number"
-                    min="0"
-                    step="any"
+                    min="1"
+                    step="1"
                     value={formState.price}
                     onChange={(e) => setFormState({ ...formState, price: e.target.value })}
                     className="w-full px-3 py-2 border border-zinc-200 rounded-md text-sm tabular-nums focus:outline-none focus:ring-1 focus:ring-zinc-950"
